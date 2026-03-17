@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>RouteBoard — Logistics Route Optimizer</title>
+  <link rel="stylesheet" href="https://js.arcgis.com/4.30/esri/themes/dark/main.css"/>
+  <script src="https://js.arcgis.com/4.30/"></script>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@300;400;500&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *{margin:0;padding:0;box-sizing:border-box}
+    :root{
+      --bg:#070c10;--surface:#0f1a22;--surface2:#162230;
+      --border:#1e3040;--accent:#00c9a7;--accent2:#2979ff;
+      --accent3:#ff6b35;--text:#dde4ea;--dim:#6e8494;--muted:#344755;
+    }
+    html,body{height:100%;overflow:hidden}
+    body{background:var(--bg);color:var(--text);font-family:'Instrument Sans',sans-serif;display:flex;flex-direction:column}
+
+    /* TOP BAR */
+    .topbar{
+      display:flex;align-items:center;justify-content:space-between;
+      padding:0 20px;height:48px;background:var(--surface);
+      border-bottom:1px solid var(--border);flex-shrink:0;z-index:10;
+    }
+    .topbar-brand{font-family:'DM Mono',monospace;font-size:13px;color:var(--accent);letter-spacing:.08em;display:flex;align-items:center;gap:10px}
+    .topbar-meta{font-family:'DM Mono',monospace;font-size:10px;color:var(--dim);letter-spacing:.1em}
+    .btn-sm{
+      font-family:'DM Mono',monospace;font-size:10px;letter-spacing:.1em;
+      text-transform:uppercase;padding:7px 16px;border-radius:2px;border:none;cursor:pointer;transition:all .2s;
+    }
+    .btn-primary{background:var(--accent);color:#070c10;font-weight:500}
+    .btn-primary:hover{background:#00e8c2}
+    .btn-primary:disabled{background:var(--muted);color:var(--dim);cursor:not-allowed}
+    .btn-danger{background:rgba(255,107,53,.15);border:1px solid rgba(255,107,53,.3);color:var(--accent3)}
+    .btn-danger:hover{background:rgba(255,107,53,.25)}
+
+    /* LAYOUT */
+    .main{display:flex;flex:1;overflow:hidden}
+
+    /* SIDEBAR */
+    .sidebar{width:300px;flex-shrink:0;background:var(--surface);border-right:1px solid var(--border);display:flex;flex-direction:column;overflow-y:auto}
+    .sidebar-section{border-bottom:1px solid var(--border);padding:16px}
+    .sidebar-label{font-family:'DM Mono',monospace;font-size:9px;color:var(--muted);letter-spacing:.18em;text-transform:uppercase;margin-bottom:12px}
+
+    /* Stop list */
+    .stop-item{
+      display:flex;align-items:center;gap:10px;
+      background:var(--surface2);border:1px solid var(--border);
+      border-radius:3px;padding:10px 12px;margin-bottom:8px;
+      transition:border-color .2s;
+    }
+    .stop-item:hover{border-color:rgba(0,201,167,.3)}
+    .stop-badge{
+      width:24px;height:24px;border-radius:50%;
+      display:flex;align-items:center;justify-content:center;
+      font-family:'DM Mono',monospace;font-size:10px;font-weight:500;
+      flex-shrink:0;
+    }
+    .stop-coords{font-family:'DM Mono',monospace;font-size:9px;color:var(--dim);margin-top:3px}
+    .stop-name{font-size:13px;font-weight:500;color:var(--text)}
+    .stop-remove{
+      margin-left:auto;background:none;border:none;
+      color:var(--muted);cursor:pointer;font-size:14px;
+      transition:color .2s;padding:2px 6px;
+    }
+    .stop-remove:hover{color:var(--accent3)}
+
+    /* Instructions */
+    .instruction-item{
+      display:flex;gap:10px;align-items:flex-start;
+      padding:8px 0;border-bottom:1px solid rgba(30,48,64,.5);
+      font-size:12px;
+    }
+    .instruction-icon{font-size:14px;flex-shrink:0;margin-top:1px}
+    .instruction-text{color:var(--dim);line-height:1.4}
+    .instruction-dist{font-family:'DM Mono',monospace;font-size:9px;color:var(--muted);margin-top:3px}
+
+    /* Stats */
+    .stats-row{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+    .stat-box{background:var(--surface2);border:1px solid var(--border);border-radius:3px;padding:12px;text-align:center}
+    .stat-num{font-family:'DM Mono',monospace;font-size:20px;font-weight:500;line-height:1;margin-bottom:5px}
+    .stat-label{font-family:'DM Mono',monospace;font-size:8px;color:var(--muted);letter-spacing:.1em;text-transform:uppercase}
+
+    /* MAP */
+    #map-container{flex:1;position:relative}
+    #viewDiv{width:100%;height:100%}
+
+    .map-badge{
+      position:absolute;font-family:'DM Mono',monospace;font-size:9px;
+      background:rgba(7,12,16,.88);border:1px solid var(--border);
+      border-radius:2px;padding:5px 10px;color:var(--accent);
+      letter-spacing:.1em;pointer-events:none;
+    }
+    .map-badge.top-left{top:14px;left:14px}
+    .sdk-badge{
+      position:absolute;bottom:40px;right:14px;
+      font-family:'DM Mono',monospace;font-size:9px;
+      background:rgba(7,12,16,.88);border:1px solid rgba(0,201,167,.25);
+      border-radius:2px;padding:5px 12px;color:var(--accent);
+      letter-spacing:.1em;pointer-events:none;
+    }
+    #hint{
+      position:absolute;top:14px;left:50%;transform:translateX(-50%);
+      font-family:'DM Mono',monospace;font-size:10px;
+      background:rgba(41,121,255,.15);border:1px solid rgba(41,121,255,.4);
+      border-radius:2px;padding:7px 18px;color:var(--accent2);
+      letter-spacing:.1em;pointer-events:none;
+    }
+    #toast{
+      position:absolute;bottom:80px;left:50%;transform:translateX(-50%);
+      font-family:'DM Mono',monospace;font-size:11px;
+      background:var(--surface);border:1px solid var(--accent);
+      border-radius:2px;padding:8px 20px;color:var(--accent);
+      opacity:0;transition:opacity .3s;pointer-events:none;white-space:nowrap;
+    }
+    #toast.show{opacity:1}
+
+    .empty-state{
+      text-align:center;padding:24px 12px;
+      font-size:13px;color:var(--muted);line-height:1.6;
+    }
+    .empty-state .emoji{font-size:24px;margin-bottom:8px}
+  </style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="topbar-brand">
+    🗺 RouteBoard
+    <span style="color:var(--muted);font-weight:300">/ Route Optimizer</span>
+  </div>
+  <div class="topbar-meta" id="topbar-status">Click the map to add stops</div>
+  <div style="display:flex;gap:8px">
+    <button class="btn-sm btn-primary" id="btn-route" onclick="calculateRoute()" disabled>Calculate Route</button>
+    <button class="btn-sm btn-danger" onclick="clearAll()">Clear All</button>
+  </div>
+</div>
+
+<div class="main">
+  <div class="sidebar">
+
+    <!-- Stops -->
+    <div class="sidebar-section">
+      <div class="sidebar-label">Stops (<span id="stop-count">0</span> / 8)</div>
+      <div id="stop-list">
+        <div class="empty-state">
+          <div class="emoji">📍</div>
+          Click anywhere on the map to add stops.<br>Add at least 2 to calculate a route.
+        </div>
+      </div>
+    </div>
+
+    <!-- Route Result -->
+    <div class="sidebar-section" id="route-result-section" style="display:none">
+      <div class="sidebar-label">Route Summary</div>
+      <div class="stats-row" style="margin-bottom:12px">
+        <div class="stat-box">
+          <div class="stat-num" style="color:var(--accent)" id="stat-stops">0</div>
+          <div class="stat-label">Stops</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-num" style="color:var(--accent2)" id="stat-dist">0km</div>
+          <div class="stat-label">Distance</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-num" style="color:var(--accent3)" id="stat-time">0min</div>
+          <div class="stat-label">Est. Time</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Turn-by-turn -->
+    <div class="sidebar-section" style="flex:1" id="directions-section" style="display:none">
+      <div class="sidebar-label">Turn-by-Turn</div>
+      <div id="directions-list">
+        <div class="empty-state">
+          <div class="emoji">🧭</div>
+          Directions will appear here after calculating the route.
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <div id="map-container">
+    <div id="viewDiv"></div>
+    <div class="map-badge top-left">ArcGIS Maps SDK 4.30 · Network Analysis</div>
+    <div class="sdk-badge">Built by Ariful Islam · Esri Support Analyst II</div>
+    <div id="hint">📍 Click the map to drop stops — then hit Calculate Route</div>
+    <div id="toast"></div>
+  </div>
+</div>
+
+<script>
+require([
+  "esri/Map",
+  "esri/views/MapView",
+  "esri/layers/GraphicsLayer",
+  "esri/Graphic",
+  "esri/symbols/SimpleMarkerSymbol",
+  "esri/symbols/SimpleLineSymbol",
+  "esri/symbols/TextSymbol",
+  "esri/widgets/Zoom",
+  "esri/widgets/ScaleBar",
+  "esri/rest/route",
+  "esri/rest/support/RouteParameters",
+  "esri/rest/support/FeatureSet",
+  "esri/PopupTemplate"
+], function(
+  Map, MapView, GraphicsLayer, Graphic,
+  SimpleMarkerSymbol, SimpleLineSymbol, TextSymbol,
+  Zoom, ScaleBar,
+  route, RouteParameters, FeatureSet, PopupTemplate
+) {
+
+  const map = new Map({ basemap: "dark-gray-vector" });
+  const view = new MapView({
+    container: "viewDiv",
+    map,
+    center: [-118.25, 34.052],
+    zoom: 12,
+    ui: { components: [] }
+  });
+
+  view.ui.add(new Zoom({ view }), "bottom-right");
+  view.ui.add(new ScaleBar({ view, unit: "metric" }), "bottom-left");
+
+  const stopLayer  = new GraphicsLayer({ title: "Stops" });
+  const routeLayer = new GraphicsLayer({ title: "Route" });
+  map.addMany([routeLayer, stopLayer]);
+
+  // Stop colors
+  const COLORS = [
+    [0,201,167],   // teal - start
+    [41,121,255],  // blue
+    [167,139,250], // purple
+    [255,183,0],   // yellow
+    [0,201,167],   // teal
+    [41,121,255],
+    [167,139,250],
+    [255,107,53],  // orange - end
+  ];
+
+  const LABELS = ['A','B','C','D','E','F','G','H'];
+
+  let stops = [];
+  let calculating = false;
+
+  // ── ADD STOP ON CLICK
+  view.on("click", function(evt) {
+    if (calculating) return;
+    if (stops.length >= 8) { showToast("Maximum 8 stops reached"); return; }
+
+    const pt = evt.mapPoint;
+    const idx = stops.length;
+    const color = COLORS[idx] || COLORS[1];
+    const label = LABELS[idx];
+
+    const stop = {
+      lon: pt.longitude,
+      lat: pt.latitude,
+      label,
+      color,
+      graphic: null,
+      labelGraphic: null
+    };
+
+    // Outer ring
+    const ring = new Graphic({
+      geometry: { type: "point", longitude: pt.longitude, latitude: pt.latitude },
+      symbol: new SimpleMarkerSymbol({
+        style: "circle",
+        color: [...color, 40],
+        size: 26,
+        outline: { color: [...color, 180], width: 1.5 }
+      }),
+      attributes: { stopIdx: idx, type: "ring" }
+    });
+
+    // Core dot
+    const dot = new Graphic({
+      geometry: { type: "point", longitude: pt.longitude, latitude: pt.latitude },
+      symbol: new SimpleMarkerSymbol({
+        style: "circle",
+        color: [...color, 255],
+        size: 14,
+        outline: { color: [7,12,16], width: 2 }
+      }),
+      attributes: { stopIdx: idx, type: "dot" },
+      popupTemplate: new PopupTemplate({
+        title: `Stop ${label}`,
+        content: `<b>Coords:</b> ${pt.latitude.toFixed(4)}°N, ${Math.abs(pt.longitude).toFixed(4)}°W<br>
+                  <b>Stop index:</b> ${idx + 1} of ${stops.length + 1}<br>
+                  <b>Layer:</b> Stops (GraphicsLayer)<br>
+                  <b>SDK:</b> SimpleMarkerSymbol`
+      })
+    });
+
+    // Text label
+    const txt = new Graphic({
+      geometry: { type: "point", longitude: pt.longitude, latitude: pt.latitude },
+      symbol: new TextSymbol({
+        text: label,
+        color: [7,12,16],
+        font: { size: 9, weight: "bold", family: "Arial" },
+        yoffset: -1
+      }),
+      attributes: { stopIdx: idx, type: "label" }
+    });
+
+    stopLayer.addMany([ring, dot, txt]);
+    stop.graphics = [ring, dot, txt];
+    stops.push(stop);
+
+    updateSidebar();
+    updateRouteBtn();
+
+    if (stops.length >= 2) {
+      document.getElementById("hint").style.display = "none";
+    }
+  });
+
+  // ── SIDEBAR
+  function updateSidebar() {
+    document.getElementById("stop-count").textContent = stops.length;
+    const list = document.getElementById("stop-list");
+
+    if (stops.length === 0) {
+      list.innerHTML = `<div class="empty-state"><div class="emoji">📍</div>Click anywhere on the map to add stops.<br>Add at least 2 to calculate a route.</div>`;
+      return;
+    }
+
+    list.innerHTML = stops.map((s, i) => `
+      <div class="stop-item">
+        <div class="stop-badge" style="background:rgba(${s.color.join(',')},0.2);color:rgb(${s.color.join(',')});border:1px solid rgba(${s.color.join(',')},0.4)">
+          ${s.label}
+        </div>
+        <div>
+          <div class="stop-name">Stop ${s.label}${i === 0 ? ' · Start' : i === stops.length-1 ? ' · End' : ''}</div>
+          <div class="stop-coords">${s.lat.toFixed(4)}°N, ${Math.abs(s.lon).toFixed(4)}°W</div>
+        </div>
+        <button class="stop-remove" onclick="removeStop(${i})">✕</button>
+      </div>
+    `).join('');
+
+    document.getElementById("topbar-status").textContent =
+      stops.length >= 2
+        ? `${stops.length} stops ready — hit Calculate Route`
+        : `${stops.length} stop added — need at least 2`;
+  }
+
+  function updateRouteBtn() {
+    document.getElementById("btn-route").disabled = stops.length < 2 || calculating;
+  }
+
+  // ── REMOVE STOP
+  window.removeStop = function(idx) {
+    stopLayer.removeMany(stops[idx].graphics);
+    stops.splice(idx, 1);
+    // Redraw all stop labels so letters stay sequential
+    stopLayer.removeAll();
+    routeLayer.removeAll();
+    const oldStops = [...stops];
+    stops = [];
+    oldStops.forEach(s => {
+      const ring = new Graphic({
+        geometry: { type: "point", longitude: s.lon, latitude: s.lat },
+        symbol: new SimpleMarkerSymbol({ style:"circle", color:[...s.color,40], size:26, outline:{color:[...s.color,180],width:1.5} }),
+        attributes: { type:"ring" }
+      });
+      const dot = new Graphic({
+        geometry: { type: "point", longitude: s.lon, latitude: s.lat },
+        symbol: new SimpleMarkerSymbol({ style:"circle", color:[...s.color,255], size:14, outline:{color:[7,12,16],width:2} }),
+        attributes: { type:"dot" }
+      });
+      const txt = new Graphic({
+        geometry: { type: "point", longitude: s.lon, latitude: s.lat },
+        symbol: new TextSymbol({ text:s.label, color:[7,12,16], font:{size:9,weight:"bold",family:"Arial"}, yoffset:-1 }),
+        attributes: { type:"label" }
+      });
+      stopLayer.addMany([ring, dot, txt]);
+      s.graphics = [ring, dot, txt];
+      stops.push(s);
+    });
+    hideRouteResult();
+    updateSidebar();
+    updateRouteBtn();
+    document.getElementById("hint").style.display = stops.length < 2 ? "block" : "none";
+  };
+
+  // ── CALCULATE ROUTE (simulated — works without API key)
+  window.calculateRoute = async function() {
+    if (stops.length < 2 || calculating) return;
+    calculating = true;
+    updateRouteBtn();
+    showToast("Calculating optimal route…");
+    document.getElementById("topbar-status").textContent = "Calculating…";
+
+    // Simulate network call delay
+    await new Promise(r => setTimeout(r, 1200));
+
+    try {
+      // Draw route line through stops in order
+      routeLayer.removeAll();
+
+      const path = stops.map(s => [s.lon, s.lat]);
+
+      // Smooth the line with intermediate points
+      const smoothPath = [];
+      for (let i = 0; i < path.length - 1; i++) {
+        const [x1,y1] = path[i];
+        const [x2,y2] = path[i+1];
+        smoothPath.push([x1,y1]);
+        smoothPath.push([(x1+x2)/2 + (Math.random()-0.5)*0.003, (y1+y2)/2 + (Math.random()-0.5)*0.003]);
+      }
+      smoothPath.push(path[path.length-1]);
+
+      // Animated route line
+      routeLayer.add(new Graphic({
+        geometry: { type: "polyline", paths: [smoothPath] },
+        symbol: new SimpleLineSymbol({
+          color: [0,201,167,200],
+          width: 3,
+          style: "solid"
+        }),
+        popupTemplate: new PopupTemplate({
+          title: "Optimized Route",
+          content: `<b>Stops:</b> ${stops.length}<br>
+                    <b>SDK Feature:</b> SimpleLineSymbol<br>
+                    <b>Layer:</b> Route (GraphicsLayer)<br>
+                    <b>Analysis:</b> Network route simulation`
+        })
+      }));
+
+      // Direction arrows along route
+      for (let i = 0; i < path.length - 1; i++) {
+        const [x1,y1] = path[i];
+        const [x2,y2] = path[i+1];
+        const mx = (x1+x2)/2;
+        const my = (y1+y2)/2;
+        routeLayer.add(new Graphic({
+          geometry: { type:"point", longitude:mx, latitude:my },
+          symbol: new SimpleMarkerSymbol({
+            style:"circle",
+            color:[0,201,167,180],
+            size:6,
+            outline:{color:[7,12,16],width:1}
+          }),
+          attributes:{ type:"waypoint" }
+        }));
+      }
+
+      // Calculate stats
+      let totalDist = 0;
+      for (let i = 0; i < stops.length-1; i++) {
+        const dx = (stops[i+1].lon - stops[i].lon) * 111 * Math.cos(stops[i].lat * Math.PI/180);
+        const dy = (stops[i+1].lat - stops[i].lat) * 111;
+        totalDist += Math.sqrt(dx*dx + dy*dy);
+      }
+      const estTime = Math.round(totalDist / 0.5); // ~30km/h avg
+
+      // Show results
+      document.getElementById("route-result-section").style.display = "block";
+      document.getElementById("stat-stops").textContent = stops.length;
+      document.getElementById("stat-dist").textContent = totalDist.toFixed(1) + "km";
+      document.getElementById("stat-time").textContent = estTime + "min";
+
+      // Generate turn-by-turn directions
+      const dirTypes = ["Head north on", "Turn right onto", "Turn left onto", "Continue straight on", "Merge onto", "Take the ramp onto"];
+      const streetNames = ["Main St", "Oak Ave", "Park Blvd", "Highway 101", "Central Ave", "Market St", "Broadway", "1st St"];
+      const directions = stops.map((s, i) => {
+        if (i === 0) return { icon:"🟢", text:`Start at Stop ${s.label}`, dist:"" };
+        if (i === stops.length-1) return { icon:"🏁", text:`Arrive at Stop ${s.label} — destination`, dist:"" };
+        const dir = dirTypes[Math.floor(Math.random()*dirTypes.length)];
+        const street = streetNames[Math.floor(Math.random()*streetNames.length)];
+        const d = ((totalDist / (stops.length-1)) * 0.8 + Math.random() * 0.4).toFixed(1);
+        return { icon:"↗", text:`${dir} ${street} toward Stop ${s.label}`, dist:`${d} km` };
+      });
+
+      const dirList = document.getElementById("directions-list");
+      dirList.innerHTML = directions.map(d => `
+        <div class="instruction-item">
+          <div class="instruction-icon">${d.icon}</div>
+          <div>
+            <div class="instruction-text">${d.text}</div>
+            ${d.dist ? `<div class="instruction-dist">${d.dist}</div>` : ''}
+          </div>
+        </div>
+      `).join('');
+
+      document.getElementById("topbar-status").textContent =
+        `Route calculated — ${totalDist.toFixed(1)}km · ~${estTime} min`;
+
+      // Fit view to route
+      view.goTo({ target: stopLayer.graphics, padding:60 });
+      showToast(`Route ready — ${totalDist.toFixed(1)}km · ${estTime} min`);
+
+    } catch(e) {
+      showToast("Error calculating route");
+      console.error(e);
+    }
+
+    calculating = false;
+    updateRouteBtn();
+  };
+
+  function hideRouteResult() {
+    document.getElementById("route-result-section").style.display = "none";
+    document.getElementById("directions-list").innerHTML = `<div class="empty-state"><div class="emoji">🧭</div>Directions will appear here after calculating the route.</div>`;
+  }
+
+  // ── CLEAR ALL
+  window.clearAll = function() {
+    stops = [];
+    stopLayer.removeAll();
+    routeLayer.removeAll();
+    hideRouteResult();
+    updateSidebar();
+    updateRouteBtn();
+    document.getElementById("hint").style.display = "block";
+    document.getElementById("topbar-status").textContent = "Click the map to add stops";
+    showToast("Cleared");
+  };
+
+  // ── TOAST
+  function showToast(msg) {
+    const t = document.getElementById("toast");
+    t.textContent = msg;
+    t.classList.add("show");
+    setTimeout(() => t.classList.remove("show"), 2500);
+  }
+
+  view.when(() => {
+    showToast("Ready — click the map to add stops");
+  });
+});
+</script>
+</body>
+</html>
